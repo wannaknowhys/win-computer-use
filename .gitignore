@@ -1,0 +1,31 @@
+# 模型权重（大文件，不入库）
+*.gguf
+
+# llama.cpp 二进制 + 分发
+llama/
+llama-*.zip
+
+# C 构建产物
+controller/*.obj
+controller/*.exe
+controller/probe.obj
+
+# Node 依赖
+node_modules/
+
+# 临时产物与调试文件
+temp/
+*.png
+_probe*.mjs
+_bucket_loop/
+_shot*.png
+_shoot*.mjs
+_inspect*.mjs
+_probe*.mjs
+_alive.mjs
+_cmdt*.mjs
+_spawntest*.mjs
+probe-out.txt
+
+# 日志
+*.log

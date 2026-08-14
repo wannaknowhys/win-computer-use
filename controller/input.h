@@ -1,0 +1,18 @@
+#ifndef CU_INPUT_H
+#define CU_INPUT_H
+
+void input_set_dry(int dry);           /* 1 = validate only, never inject */
+int input_mode_set(const char *mode);  /* "absolute" | "relative" */
+int input_mode_is_relative(void);
+int input_move_absolute(int x, int y);
+int input_move_relative(int dx, int dy);
+int input_button(int button, int down);   /* 0=left 1=right 2=middle */
+int input_wheel(int delta);
+int input_recenter(int x, int y);
+int input_key(int vk, int down);
+int input_press(const char *name);
+int input_key2(const char *name, int down); /* press/release by name, handles shift */
+int input_combo(const char *const *names, int count);
+int input_type(const char *text);
+
+#endif
