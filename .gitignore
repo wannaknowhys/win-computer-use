@@ -7,8 +7,9 @@ llama-*.zip
 
 # C 构建产物
 controller/*.obj
-controller/*.exe
 controller/probe.obj
+
+# controller.exe 有意入库（预编译，方便他人直接使用）
 
 # Node 依赖
 node_modules/
