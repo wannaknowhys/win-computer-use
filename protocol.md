@@ -52,15 +52,15 @@
 - `key_press` ⏳ params `{ key: string, repeat?: number }` → `{ ok: true }`
 - `key_down` / `key_up` ⏳ params `{ key: string }` → `{ ok: true }`
 - `key_combo` ⏳ params `{ keys: ["ctrl","shift","a"] }` → `{ ok: true }`
-- `key_type` ⏳ params `{ text: string }` → `{ ok: true }`
+- `key_type` ⏳ params `{ text: string }` → `{ ok: true }`（UTF-8 文本，走 `KEYEVENTF_UNICODE`，任意字符都能打，与键盘布局无关）
 
 ### capture
 - `capture` ⏳ params `{ scope: "screen"|"window"|"region", window?: string, region?: {x,y,w,h} }`
   → `{ width, height, format: "bgra", data: <base64 或二进制帧> }`
 
 ### clipboard / window
-- `clipboard_get` ⏳ → `{ text }`
-- `clipboard_set` ⏳ params `{ text }` → `{ ok: true }`
+- `clipboard_get` ⏳ → `{ text }`（`CF_UNICODETEXT`，UTF-8 往返）
+- `clipboard_set` ⏳ params `{ text }` → `{ ok: true }`（`CF_UNICODETEXT`，UTF-8 往返）
 - `window_list` ⏳ → `[ { title, hwnd } ]`
 - `window_focus` ⏳ params `{ title }` → `{ ok: true }`
 - `foreground` ⏳ → `{ title, hwnd }`
@@ -70,3 +70,11 @@
 - 绝对模式坐标 = 虚拟桌面坐标（多屏可负）
 - 绝对移动的 SendInput 必须带 `MOUSEEVENTF_VIRTUALDESK`：否则 0..65535 只映射到主屏，副屏坐标会落在主屏上（见 input.c `send_mouse_move`）
 - 相对模式增量不做坐标换算，原样透传 SendInput `MOUSEEVENTF_MOVE`
+
+## 编码
+- 线路协议是 UTF-8 JSON（JSON 解析器解 `\u` 转义、含代理对，输出原样透传 UTF-8 字节）。
+- `key_type`：UTF-8 文本解成 UTF-16 后逐码元发 `KEYEVENTF_UNICODE`（`wVk=0`，down/up 各一次），不走键盘布局，中文与 astral 字符都能打；`'\n'` → Enter、`'\t'` → Tab、`'\r'` 跳过。
+- `key_press` / `key_down` / `key_up` / `key_combo`：虚拟键路径（物理键），单字符名用 `VkKeyScanW` 查布局。
+- 剪贴板：`CF_UNICODETEXT`，`clipboard_get` / `clipboard_set` 在 UTF-8 与 UTF-16 间换算。
+- 窗口标题：`GetWindowTextW` 取标题、`_wcsnicmp` 子串匹配，查询先从 UTF-8 转 UTF-16。
+- 编译：`build.bat` 加 `/DUNICODE /D_UNICODE`；无通用文本宏在用，`win.c` 的 `CF_UNICODETEXT` / `GetWindowTextW` 早就是 W 版，这次只改了 `input.c` 两处 `VkKeyScanA`（`resolve_key`、`input_type`）。

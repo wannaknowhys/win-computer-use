@@ -17,11 +17,11 @@ if not exist "%VCVARS%" (
 call "%VCVARS%" >nul
 
 :cl
-cl /nologo /W3 /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
+cl /nologo /W3 /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE ^
    /Fe:controller.exe json.c ops.c rpc.c capture.c input.c win.c main.c ^
    /link /manifest:embed /manifestuac:"level='requireAdministrator' uiAccess='false'" ^
    ws2_32.lib user32.lib gdi32.lib
-cl /nologo /W3 /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
+cl /nologo /W3 /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS /DUNICODE /D_UNICODE ^
    /Fe:selftest.exe json.c ops.c rpc.c capture.c input.c win.c selftest.c ^
    ws2_32.lib user32.lib gdi32.lib
 popd

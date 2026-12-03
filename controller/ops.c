@@ -328,11 +328,10 @@ static int op_key_combo(const JsonValue *p, Jsb *out) {
 
 static int op_key_type(const JsonValue *p, Jsb *out) {
     const char *text = json_as_str(json_get(p, "text"));
-    if (!text) {
+    if (!text || input_type(text) != 0) {
         result_fail(out);
         return 0;
     }
-    input_type(text);
     result_ok(out);
     return 0;
 }

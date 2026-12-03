@@ -116,6 +116,60 @@ int main(void) {
     check("unicode-str", "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"screen_info\",\"params\":{}}",
           "\"jsonrpc\":\"2.0\"");
 
+    {   /* key_type "a": one KEYEVENTF_UNICODE down/up pair, scan 'a' */
+        int base = input_key_event_count();
+        check("key-type-ascii", "{\"jsonrpc\":\"2.0\",\"id\":29,\"method\":\"key_type\",\"params\":{\"text\":\"a\"}}",
+              "\"ok\":true");
+        int n = input_key_event_count() - base;
+        unsigned short s0 = 0, s1 = 0, v0 = 0, v1 = 0;
+        unsigned long f0 = 0, f1 = 0;
+        int ok = n == 2
+            && input_key_event(base + 0, &s0, &f0, &v0) == 0
+            && input_key_event(base + 1, &s1, &f1, &v1) == 0
+            && s0 == 'a' && s1 == 'a' && v0 == 0 && v1 == 0
+            && f0 == KEYEVENTF_UNICODE
+            && f1 == (KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+        printf("%-8s %-20s ->  events=%d scan=0x%04x/0x%04x flags=0x%08lx/0x%08lx\n",
+               ok ? "PASS" : "FAIL", "key-type-unicode-a", n, s0, s1, f0, f1);
+        if (!ok) g_fail++;
+    }
+    {   /* key_type U+4F60 U+597D: 2 units x down/up = 4 events.
+           JSON \u escapes keep this C source ASCII-only. */
+        int base = input_key_event_count();
+        check("key-type-unicode", "{\"jsonrpc\":\"2.0\",\"id\":30,\"method\":\"key_type\",\"params\":{\"text\":\"\\u4f60\\u597d\"}}",
+              "\"ok\":true");
+        int n = input_key_event_count() - base;
+        unsigned short s[4] = {0, 0, 0, 0}, v[4] = {0, 0, 0, 0};
+        unsigned long f[4] = {0, 0, 0, 0};
+        int ok = n == 4;
+        for (int i = 0; ok && i < 4; i++)
+            ok = input_key_event(base + i, &s[i], &f[i], &v[i]) == 0;
+        ok = ok && s[0] == 0x4F60 && s[1] == 0x4F60 && s[2] == 0x597D && s[3] == 0x597D
+            && v[0] == 0 && v[1] == 0 && v[2] == 0 && v[3] == 0
+            && f[0] == KEYEVENTF_UNICODE && f[1] == (KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)
+            && f[2] == KEYEVENTF_UNICODE && f[3] == (KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+        printf("%-8s %-20s ->  events=%d scans=0x%04x/0x%04x/0x%04x/0x%04x\n",
+               ok ? "PASS" : "FAIL", "key-type-unicode", n, s[0], s[1], s[2], s[3]);
+        if (!ok) g_fail++;
+    }
+    {   /* key_type U+1F600 (astral): surrogate pair D83D DE00, 4 events */
+        int base = input_key_event_count();
+        check("key-type-astral", "{\"jsonrpc\":\"2.0\",\"id\":31,\"method\":\"key_type\",\"params\":{\"text\":\"\\uD83D\\uDE00\"}}",
+              "\"ok\":true");
+        int n = input_key_event_count() - base;
+        unsigned short s[4] = {0, 0, 0, 0};
+        unsigned long f[4] = {0, 0, 0, 0};
+        int ok = n == 4;
+        for (int i = 0; ok && i < 4; i++)
+            ok = input_key_event(base + i, &s[i], &f[i], NULL) == 0;
+        ok = ok && s[0] == 0xD83D && s[1] == 0xD83D && s[2] == 0xDE00 && s[3] == 0xDE00
+            && f[0] == KEYEVENTF_UNICODE && f[1] == (KEYEVENTF_UNICODE | KEYEVENTF_KEYUP)
+            && f[2] == KEYEVENTF_UNICODE && f[3] == (KEYEVENTF_UNICODE | KEYEVENTF_KEYUP);
+        printf("%-8s %-20s ->  events=%d scans=0x%04x/0x%04x/0x%04x/0x%04x\n",
+               ok ? "PASS" : "FAIL", "key-type-astral", n, s[0], s[1], s[2], s[3]);
+        if (!ok) g_fail++;
+    }
+
     Jsb si;
     jsb_init(&si);
     const char *req =

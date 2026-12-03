@@ -9,8 +9,20 @@
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
+#include <wctype.h>
 
 #include "input.h"
+
+/* UTF-8 (wire) -> UTF-16 (Win32). Caller frees. NULL on failure.
+   (Same shape as win.c's helper; input.c must not depend on win.h.) */
+static wchar_t *utf8_to_wide(const char *s) {
+    int n = MultiByteToWideChar(CP_UTF8, 0, s, -1, NULL, 0);
+    if (n <= 0) return NULL;
+    wchar_t *w = (wchar_t *)malloc((size_t)n * sizeof(wchar_t));
+    if (!w) return NULL;
+    MultiByteToWideChar(CP_UTF8, 0, s, -1, w, n);
+    return w;
+}
 
 /* 0 = absolute, 1 = relative */
 static int g_mode = 0;
@@ -23,17 +35,39 @@ void input_set_dry(int dry) {
 static INPUT g_last_mouse;
 static int g_have_last_mouse = 0;
 
+/* Dry-mode keyboard history: the first KEY_HIST_N keyboard INPUTs seen,
+   so selftest can assert the exact events key_type produces (scan codes
+   and KEYEVENTF_UNICODE) without injecting real input. */
+#define KEY_HIST_N 256
+static INPUT g_key_hist[KEY_HIST_N];
+static int g_key_hist_n = 0;
+
 static UINT si(INPUT *in) {
     if (g_dry) {
-        /* Test hook: remember the last mouse INPUT so selftest can assert
-           the flags without injecting real input. */
+        /* Test hook: remember INPUTs so selftest can assert them
+           without injecting real input. */
         if (in->type == INPUT_MOUSE) {
             g_last_mouse = *in;
             g_have_last_mouse = 1;
+        } else if (in->type == INPUT_KEYBOARD && g_key_hist_n < KEY_HIST_N) {
+            g_key_hist[g_key_hist_n++] = *in;
         }
         return 1;
     }
     return SendInput(1, in, sizeof(*in));
+}
+
+/* Dry-mode keyboard history readers (selftest-only). */
+int input_key_event_count(void) {
+    return g_key_hist_n;
+}
+
+int input_key_event(int idx, unsigned short *scan, unsigned long *flags, unsigned short *vk) {
+    if (idx < 0 || idx >= g_key_hist_n) return -1;
+    if (scan) *scan = g_key_hist[idx].ki.wScan;
+    if (flags) *flags = (unsigned long)g_key_hist[idx].ki.dwFlags;
+    if (vk) *vk = g_key_hist[idx].ki.wVk;
+    return 0;
 }
 
 /* dwFlags of the last mouse INPUT seen in dry mode, 0 if none.
@@ -183,12 +217,21 @@ static int resolve_key(const char *name, int *vk, int *shift) {
         }
         return -1;
     }
-    if (name[1] == '\0' && !isspace((unsigned char)name[0])) {
-        SHORT r = VkKeyScanA(name[0]);
-        if (r == -1) return -1;
-        *vk = r & 0xff;
-        *shift = (r >> 8) & 1;
-        return 0;
+    /* Single-character key name: decode the one UTF-8 character and ask
+       the layout with VkKeyScanW. ASCII names behave exactly as before;
+       a non-ASCII character now consults the layout instead of being
+       truncated to a single byte. */
+    {
+        wchar_t *w = utf8_to_wide(name);
+        if (w && w[0] && !w[1] && !iswspace(w[0])) {
+            SHORT r = VkKeyScanW(w[0]);
+            free(w);
+            if (r == -1) return -1;
+            *vk = r & 0xff;
+            *shift = (r >> 8) & 1;
+            return 0;
+        }
+        free(w);
     }
     for (const KeyName *k = g_names; k->name; k++) {
         if (strcmp(k->name, name) == 0) {
@@ -237,26 +280,37 @@ int input_combo(const char *const *names, int count) {
     return 0;
 }
 
+/* Type text as Unicode: each UTF-16 code unit becomes one
+   KEYEVENTF_UNICODE down/up pair (wVk=0, wScan=unit). This bypasses the
+   keyboard layout entirely, so any character the target app can render
+   can be typed (Chinese included); astral characters are sent as their
+   two surrogate units. '\n' -> Enter, '\t' -> Tab, '\r' is skipped
+   (the '\n' of a CRLF pair still types Enter). */
 int input_type(const char *text) {
     if (!text) return -1;
-    for (const char *p = text; *p; p++) {
-        unsigned char c = (unsigned char)*p;
-        if (c == '\n') {
+    wchar_t *w = utf8_to_wide(text);
+    if (!w) return -1; /* invalid UTF-8 */
+    for (int i = 0; w[i]; i++) {
+        wchar_t c = w[i];
+        if (c == L'\n') {
             input_press("enter");
             continue;
         }
-        if (c == '\t') {
+        if (c == L'\t') {
             input_press("tab");
             continue;
         }
-        SHORT r = VkKeyScanA((char)c);
-        int vk = r & 0xff;
-        int s = (r >> 8) & 1;
-        if (r == -1) continue;
-        if (s) input_key(VK_SHIFT, 1);
-        input_key(vk, 1);
-        input_key(vk, 0);
-        if (s) input_key(VK_SHIFT, 0);
+        if (c == L'\r') continue;
+        INPUT in;
+        memset(&in, 0, sizeof(in));
+        in.type = INPUT_KEYBOARD;
+        in.ki.wVk = 0;
+        in.ki.wScan = (WORD)c;
+        in.ki.dwFlags = KEYEVENTF_UNICODE;
+        si(&in);
+        in.ki.dwFlags = KEYEVENTF_UNICODE | KEYEVENTF_KEYUP;
+        si(&in);
     }
+    free(w);
     return 0;
 }
