@@ -1,9 +1,4 @@
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0601
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
+#include "cu.h"
 
 #include <windows.h>
 #include <stdio.h>
@@ -12,6 +7,13 @@
 #include "json.h"
 #include "rpc.h"
 #include "input.h"
+
+/* Compile-time proof that this TU is built Unicode: cu.h must define
+   UNICODE/_UNICODE before <windows.h>. If the include is ever dropped,
+   this fires instead of silently mapping generic-text APIs to A. */
+#if !defined(UNICODE) || !defined(_UNICODE)
+#error "cu.h must be included before <windows.h> (UNICODE/_UNICODE)"
+#endif
 
 static int g_fail = 0;
 
@@ -111,6 +113,24 @@ int main(void) {
           "\"session_id\":");
     check("window-focus-bad", "{\"jsonrpc\":\"2.0\",\"id\":27,\"method\":\"window_focus\",\"params\":{\"title\":\"__no_such_window_zzz__\"}}",
           "\"ok\":false");
+    /* window_list entries now carry the full record (class/pid/rect). */
+    check("window-list-fields", "{\"jsonrpc\":\"2.0\",\"id\":32,\"method\":\"window_list\",\"params\":{}}",
+          "\"class\":");
+    check("window-list-rect", "{\"jsonrpc\":\"2.0\",\"id\":33,\"method\":\"window_list\",\"params\":{}}",
+          "\"rect\":{");
+    /* Invalid hwnd: JSON-RPC -32000 naming the hwnd (never touches a window). */
+    check("window-info-bad", "{\"jsonrpc\":\"2.0\",\"id\":34,\"method\":\"window_info\",\"params\":{\"hwnd\":0}}",
+          "\"error\":{\"code\":-32000");
+    check("window-info-bad-msg", "{\"jsonrpc\":\"2.0\",\"id\":35,\"method\":\"window_info\",\"params\":{\"hwnd\":0}}",
+          "unknown hwnd 0");
+    check("window-find-none", "{\"jsonrpc\":\"2.0\",\"id\":36,\"method\":\"window_find\",\"params\":{\"title\":\"__no_such_window_zzz__\"}}",
+          "\"result\":[]");
+    check("window-focus-hwnd-bad", "{\"jsonrpc\":\"2.0\",\"id\":37,\"method\":\"window_focus\",\"params\":{\"hwnd\":0}}",
+          "\"ok\":false");
+    check("window-move-hwnd-bad", "{\"jsonrpc\":\"2.0\",\"id\":38,\"method\":\"window_move\",\"params\":{\"hwnd\":0,\"x\":0,\"y\":0}}",
+          "\"error\":{\"code\":-32000");
+    check("window-close-hwnd-bad", "{\"jsonrpc\":\"2.0\",\"id\":39,\"method\":\"window_close\",\"params\":{\"hwnd\":0}}",
+          "\"error\":{\"code\":-32000");
     check("clipboard-bad-type", "{\"jsonrpc\":\"2.0\",\"id\":28,\"method\":\"clipboard_set\",\"params\":{}}",
           "\"ok\":false");
     check("unicode-str", "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"screen_info\",\"params\":{}}",

@@ -59,11 +59,17 @@
   → `{ width, height, format: "bgra", data: <base64 或二进制帧> }`
 
 ### clipboard / window
-- `clipboard_get` ⏳ → `{ text }`（`CF_UNICODETEXT`，UTF-8 往返）
-- `clipboard_set` ⏳ params `{ text }` → `{ ok: true }`（`CF_UNICODETEXT`，UTF-8 往返）
-- `window_list` ⏳ → `[ { title, hwnd } ]`
-- `window_focus` ⏳ params `{ title }` → `{ ok: true }`
-- `foreground` ⏳ → `{ title, hwnd }`
+- `clipboard_get` ✅ → `{ ok, text }`（`CF_UNICODETEXT`，UTF-8 往返）
+- `clipboard_set` ✅ params `{ text }` → `{ ok: true }`（`CF_UNICODETEXT`，UTF-8 往返）
+- `window_list` ✅ → `[ { hwnd, title, class, pid, rect: {x,y,w,h}, visible, minimized, maximized } ]`（只含可见且有标题的顶层窗口）
+- `window_focus` ✅ params `{ hwnd }` 或 `{ title }` → `{ ok: true }`；hwnd 优先于 title。失败回 `{ ok: false, error }`（聚焦后校验前台窗口，不再静默报 ok）
+- `window_info` ✅ params `{ hwnd }` → 完整一条记录；未知 hwnd 回 JSON-RPC `-32000`，message 点名该 hwnd
+- `window_find` ✅ params `{ title?, class?, pid?, visible? }` → `[记录...]`；title 为不区分大小写的子串，class 为不区分大小写的精确类名，pid 精确，visible 精确匹配；不传过滤条件时不过滤（会含不可见/无标题窗口）
+- `window_move` ✅ params `{ hwnd, x, y, w?, h? }` → `{ ok: true, rect }`（w/h 不传或 ≤0 保持当前尺寸；最小化/最大化窗口先恢复再移动；返回移动后的实际 rect）
+- `window_minimize` / `window_maximize` / `window_restore` ✅ params `{ hwnd }` → `{ ok: true, minimized, maximized }`（执行后校验状态，未变则报错）
+- `window_close` ✅ params `{ hwnd }` → `{ ok: true }`（只发 `WM_CLOSE`，礼貌关闭，程序可能弹保存提示；不强制杀进程）
+- `foreground` ✅ → 完整一条记录
+- hwnd 参数：JSON 数字或数字字符串（十进制或 `0x` 十六进制）。未知 hwnd 的查询/操作回 `-32000`（message 含 hwnd）；`window_focus` 失败回 `{ ok: false, error }`。
 
 ## 坐标系统
 - 全链路 DPI 感知：`SetProcessDPIAware()` 后，截图 BitBlt 与 `GetCursorPos` 均为物理像素，1:1
@@ -77,4 +83,5 @@
 - `key_press` / `key_down` / `key_up` / `key_combo`：虚拟键路径（物理键），单字符名用 `VkKeyScanW` 查布局。
 - 剪贴板：`CF_UNICODETEXT`，`clipboard_get` / `clipboard_set` 在 UTF-8 与 UTF-16 间换算。
 - 窗口标题：`GetWindowTextW` 取标题、`_wcsnicmp` 子串匹配，查询先从 UTF-8 转 UTF-16。
-- 编译：`build.bat` 加 `/DUNICODE /D_UNICODE`；无通用文本宏在用，`win.c` 的 `CF_UNICODETEXT` / `GetWindowTextW` 早就是 W 版，这次只改了 `input.c` 两处 `VkKeyScanA`（`resolve_key`、`input_type`）。
+- 编译：`UNICODE` / `_UNICODE` 定义在源码里（`controller/cu.h`，每个用到 Win32 的 TU 第一行 include 它），`build.bat` 不再传 `/DUNICODE /D_UNICODE`；`cu.h` 还集中了 `_WIN32_WINNT`（0x0601）与 `WIN32_LEAN_AND_MEAN`。`LoadLibraryA("user32.dll")` 已改 `LoadLibraryW(L"user32.dll")`（同一 DLL、纯 ASCII 字面量，行为不变；`GetProcAddress` 的名字参数本来就是 ANSI，不变）。
+- 窗口寻址：优先用 hwnd（精确）；title 子串只在 `window_focus` / `window_find` 里作模糊查找，同名窗口会撞车（实测当时就有两个「无标题 - 记事本」）。`window_focus` 用 AttachThreadInput 绕前台锁，成功后校验 `GetForegroundWindow()`。

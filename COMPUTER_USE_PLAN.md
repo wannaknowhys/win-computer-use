@@ -51,6 +51,9 @@ opencode (任意模型，可单文本)
 - [ ] 10 补充：多显示器映射、每屏 DPI、region/窗口截图、相对旋转 + recenter、confirm_move guardrail、mock 离线测试
   - 其中鼠标映射已修（2026-12-02）：绝对移动补 `MOUSEEVENTF_VIRTUALDESK`，否则归一化坐标只落在主屏；其余（每屏 DPI、region/窗口截图等）仍待做
   - key_type Unicode 已修（2026-12-02）：改走 `KEYEVENTF_UNICODE`，中文可打（记事本联调验过）；剪贴板/窗口标题早就是 W 版，只改了 `input.c` 两处 `VkKeyScanA` + build 加 `/DUNICODE /D_UNICODE`
+  - 定义进源码（2026-12-02）：`UNICODE` / `_UNICODE` 从 `build.bat` 移到 `controller/cu.h`（每 TU 第一行 include），另 `LoadLibraryA` → `LoadLibraryW`；编译期 `selftest.c` 有 `#ifndef UNICODE #error` 兜底
+  - hwnd 窗口套件已修（2026-12-02）：`window_list` / `foreground` 扩展为完整记录（hwnd/title/class/pid/rect/visible/minimized/maximized）；新增 `window_info` / `window_find` / `window_move` / `window_minimize` / `window_maximize` / `window_restore` / `window_close`，`window_focus` 接受 hwnd；未知 hwnd 回 `-32000` 点名，聚焦失败不再静默 ok；联调只对自己开的记事本做过 focus/move/minimize/restore/maximize/close，全部通过
+  - UI Automation 评估（2026-12-02，未做）：UIA 是另一层需求——窗口*内部*的控件（按钮/文本框按 Name/AutomationId 找、Invoke/Value pattern 操作），对窗口级操作（枚举/移动/最小化）没有帮助，反而更慢（全屏扫几千个元素，`EnumWindows` 约 2ms）、不懂虚拟桌面、且要新引 COM（ole32 + UIAutomationCore），违背 controller「只依赖 user32/gdi32/ws2_32」的约束。等哪天需要点窗口里的某个按钮、而截图+坐标点不下去时再考虑；那时应是独立的一层，不是往现有 Win32 套件里塞
 
 ## 当前进行中（2026-08-08）
 - plugin 已就绪：`~/.config/opencode/plugins/computer-use.ts`，等重启 opencode 生效

@@ -1,9 +1,4 @@
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0601
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
+#include "cu.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -98,7 +93,7 @@ static void serve_conn(SOCKET c) {
 }
 
 static void make_dpi_aware(void) {
-    HMODULE u = LoadLibraryA("user32.dll");
+    HMODULE u = LoadLibraryW(L"user32.dll");
     if (u) {
         void (WINAPI *fn)(void) = (void (WINAPI *)(void))GetProcAddress(u, "SetProcessDPIAware");
         if (fn) fn();

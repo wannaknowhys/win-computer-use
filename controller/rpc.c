@@ -3,6 +3,14 @@
 
 #include <string.h>
 
+static char g_last_err[256] = "";
+
+void rpc_set_last_error(const char *msg) {
+    if (!msg) msg = "";
+    strncpy(g_last_err, msg, sizeof(g_last_err) - 1);
+    g_last_err[sizeof(g_last_err) - 1] = 0;
+}
+
 static void write_error_obj(Jsb *out, int code, const char *msg) {
     jsb_kv_start(out, "error");
     jsb_obj_open(out);
@@ -50,6 +58,7 @@ static void reset_buf(Jsb *sb) {
 }
 
 int rpc_handle_frame(const char *buf, size_t len, Jsb *out) {
+    g_last_err[0] = 0;
     const char *errmsg = NULL;
     JsonValue *j = json_parse(buf, len, &errmsg);
     if (!j) {
@@ -76,14 +85,21 @@ int rpc_handle_frame(const char *buf, size_t len, Jsb *out) {
     jsb_char(out, ',');
     if (!op) {
         write_error_obj(out, -32601, "method not found");
+        jsb_obj_close(out);
     } else {
         jsb_kv_start(out, "result");
         if (op->fn(params, out) != 0) {
+            /* The handler failed: rebuild the whole response as an error
+               object. rpc_respond_error writes a complete {...} object, so
+               there is no outer object left to close here. (This used to
+               append a stray extra '}' -- no handler returned -1 before.) */
             reset_buf(out);
-            rpc_respond_error(out, idv, -32000, "handler failed");
+            rpc_respond_error(out, idv, -32000,
+                              g_last_err[0] ? g_last_err : "handler failed");
+        } else {
+            jsb_obj_close(out);
         }
     }
-    jsb_obj_close(out);
     json_free(j);
     return 0;
 }

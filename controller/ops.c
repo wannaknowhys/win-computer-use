@@ -1,9 +1,4 @@
-#ifndef _WIN32_WINNT
-#define _WIN32_WINNT 0x0601
-#endif
-#ifndef WIN32_LEAN_AND_MEAN
-#define WIN32_LEAN_AND_MEAN
-#endif
+#include "cu.h"
 
 #include <windows.h>
 #include <stdlib.h>
@@ -13,6 +8,7 @@
 #include "capture.h"
 #include "input.h"
 #include "win.h"
+#include "rpc.h"
 
 /* result helpers: write a full JSON value for "result" */
 
@@ -62,6 +58,64 @@ static int have_xy(const JsonValue *p, int *x, int *y) {
     *x = (int)xd;
     *y = (int)yd;
     return 1;
+}
+
+/* Parse params.hwnd as a JSON number or a numeric string (decimal or 0x
+   hex, as the shell/CLI usually passes it). Returns 0 when absent or
+   unparsable. */
+static int param_hwnd(const JsonValue *p, HWND *out) {
+    double d;
+    if (json_as_num(json_get(p, "hwnd"), &d) == 0) {
+        *out = (HWND)(intptr_t)(long long)d;
+        return 1;
+    }
+    const char *s = json_as_str(json_get(p, "hwnd"));
+    if (s && *s) {
+        char *end = NULL;
+        long long v = strtoll(s, &end, 0);
+        if (end != s && *end == 0) {
+            *out = (HWND)(intptr_t)v;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Emit {"ok":true, "rect":{x,y,w,h}} from a RECT. */
+static void result_rect(Jsb *out, const RECT *r) {
+    jsb_obj_open(out);
+    jsb_kv_start(out, "ok");
+    jsb_puts(out, "true");
+    jsb_char(out, ',');
+    jsb_kv_start(out, "rect");
+    jsb_obj_open(out);
+    jsb_kv_start(out, "x");
+    jsb_int(out, r->left);
+    jsb_char(out, ',');
+    jsb_kv_start(out, "y");
+    jsb_int(out, r->top);
+    jsb_char(out, ',');
+    jsb_kv_start(out, "w");
+    jsb_int(out, r->right - r->left);
+    jsb_char(out, ',');
+    jsb_kv_start(out, "h");
+    jsb_int(out, r->bottom - r->top);
+    jsb_obj_close(out);
+    jsb_obj_close(out);
+}
+
+/* Emit {"ok":true, "minimized":b, "maximized":b} for a window's state. */
+static void result_show_state(Jsb *out, HWND h) {
+    jsb_obj_open(out);
+    jsb_kv_start(out, "ok");
+    jsb_puts(out, "true");
+    jsb_char(out, ',');
+    jsb_kv_start(out, "minimized");
+    jsb_puts(out, IsIconic(h) ? "true" : "false");
+    jsb_char(out, ',');
+    jsb_kv_start(out, "maximized");
+    jsb_puts(out, IsZoomed(h) ? "true" : "false");
+    jsb_obj_close(out);
 }
 
 static int op_ping(const JsonValue *p, Jsb *out) {
@@ -375,15 +429,127 @@ static int op_foreground(const JsonValue *p, Jsb *out) {
 }
 
 static int op_window_focus(const JsonValue *p, Jsb *out) {
+    char err[256];
+    HWND h;
+    if (param_hwnd(p, &h)) {
+        /* hwnd wins when both are given: exact addressing, no ambiguity. */
+        if (wnd_focus_hwnd(h, err, sizeof(err)) != 0) {
+            result_fail_msg(out, err);
+            return 0;
+        }
+        result_ok(out);
+        return 0;
+    }
     const char *title = json_as_str(json_get(p, "title"));
     if (!title) {
         result_fail(out);
         return 0;
     }
-    char err[256];
     if (wnd_focus_title(title, err, sizeof(err)) != 0) {
         result_fail_msg(out, err);
         return 0;
+    }
+    result_ok(out);
+    return 0;
+}
+
+static int op_window_info(const JsonValue *p, Jsb *out) {
+    HWND h;
+    if (!param_hwnd(p, &h)) {
+        result_fail(out);
+        return 0;
+    }
+    char err[256];
+    if (wnd_info(h, out, err, sizeof(err)) != 0) {
+        rpc_set_last_error(err);
+        return -1;
+    }
+    return 0;
+}
+
+static int op_window_find(const JsonValue *p, Jsb *out) {
+    WndFindFilter f;
+    memset(&f, 0, sizeof(f));
+    f.title = json_as_str(json_get(p, "title"));
+    f.cls = json_as_str(json_get(p, "class"));
+    double d;
+    if (json_as_num(json_get(p, "pid"), &d) == 0) {
+        f.has_pid = 1;
+        f.pid = (unsigned long)d;
+    }
+    int b;
+    if (json_as_bool(json_get(p, "visible"), &b) == 0) {
+        f.has_visible = 1;
+        f.visible = b;
+    }
+    if (wnd_find_build(out, &f) != 0) {
+        rpc_set_last_error("bad find filter (empty title or class)");
+        return -1;
+    }
+    return 0;
+}
+
+static int op_window_move(const JsonValue *p, Jsb *out) {
+    HWND h;
+    if (!param_hwnd(p, &h)) {
+        result_fail(out);
+        return 0;
+    }
+    int x, y;
+    if (!have_xy(p, &x, &y)) {
+        result_fail(out);
+        return 0;
+    }
+    /* w/h absent (or <= 0) keep the current size. */
+    int w = param_intd(p, "w", -1);
+    int hh = param_intd(p, "h", -1);
+    char err[256];
+    RECT r;
+    if (wnd_move(h, x, y, w, hh, err, sizeof(err), &r) != 0) {
+        rpc_set_last_error(err);
+        return -1;
+    }
+    result_rect(out, &r);
+    return 0;
+}
+
+static int op_window_show(const JsonValue *p, Jsb *out, int cmd) {
+    HWND h;
+    if (!param_hwnd(p, &h)) {
+        result_fail(out);
+        return 0;
+    }
+    char err[256];
+    if (wnd_show_state(h, cmd, err, sizeof(err)) != 0) {
+        rpc_set_last_error(err);
+        return -1;
+    }
+    result_show_state(out, h);
+    return 0;
+}
+
+static int op_window_minimize(const JsonValue *p, Jsb *out) {
+    return op_window_show(p, out, SW_MINIMIZE);
+}
+
+static int op_window_maximize(const JsonValue *p, Jsb *out) {
+    return op_window_show(p, out, SW_MAXIMIZE);
+}
+
+static int op_window_restore(const JsonValue *p, Jsb *out) {
+    return op_window_show(p, out, SW_RESTORE);
+}
+
+static int op_window_close(const JsonValue *p, Jsb *out) {
+    HWND h;
+    if (!param_hwnd(p, &h)) {
+        result_fail(out);
+        return 0;
+    }
+    char err[256];
+    if (wnd_close(h, err, sizeof(err)) != 0) {
+        rpc_set_last_error(err);
+        return -1;
     }
     result_ok(out);
     return 0;
@@ -435,6 +601,13 @@ static const OpEntry g_ops[] = {
     {"clipboard_set", op_clipboard_set},
     {"window_list", op_window_list},
     {"window_focus", op_window_focus},
+    {"window_info", op_window_info},
+    {"window_find", op_window_find},
+    {"window_move", op_window_move},
+    {"window_minimize", op_window_minimize},
+    {"window_maximize", op_window_maximize},
+    {"window_restore", op_window_restore},
+    {"window_close", op_window_close},
     {"foreground", op_foreground},
     {"health", op_health},
     {"restart", op_restart},
