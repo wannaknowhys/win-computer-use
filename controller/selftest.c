@@ -69,10 +69,24 @@ int main(void) {
           "\"ok\":false");
     check("mouse-move", "{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"mouse_move\",\"params\":{\"x\":640,\"y\":360}}",
           "\"ok\":true");
+    {   /* absolute move must span the whole virtual desktop, not just primary */
+        unsigned long f = input_last_mouse_flags();
+        unsigned long want = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        int ok = (f & want) == want;
+        printf("%-8s %-20s ->  flags=0x%08lx\n", ok ? "PASS" : "FAIL", "mouse-move-vdesk", f);
+        if (!ok) g_fail++;
+    }
     check("mouse-move-bad", "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"mouse_move\",\"params\":{}}",
           "\"ok\":false");
     check("mouse-delta", "{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"mouse_move_delta\",\"params\":{\"dx\":10,\"dy\":-5}}",
           "\"ok\":true");
+    {   /* relative move must stay relative: no ABSOLUTE, no VIRTUALDESK */
+        unsigned long f = input_last_mouse_flags();
+        int ok = (f & (MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK)) == 0
+              && (f & MOUSEEVENTF_MOVE) != 0;
+        printf("%-8s %-20s ->  flags=0x%08lx\n", ok ? "PASS" : "FAIL", "mouse-delta-rel", f);
+        if (!ok) g_fail++;
+    }
     check("mouse-click", "{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"mouse_click\",\"params\":{\"button\":\"left\",\"x\":640,\"y\":360}}",
           "\"ok\":true");
     check("mouse-click-bad", "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"mouse_click\",\"params\":{\"button\":\"xbutton\"}}",

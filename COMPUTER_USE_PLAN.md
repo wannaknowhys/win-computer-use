@@ -49,6 +49,7 @@ opencode (任意模型，可单文本)
 - [x] 8 plugin: 全部工具定义 + HTTP wrapper（25 个工具，前缀 `wannaknow_computer_use_`，已装入全局插件目录）
 - [ ] 9 最小可玩端到端（截图 → VL → 操作 → 校验）
 - [ ] 10 补充：多显示器映射、每屏 DPI、region/窗口截图、相对旋转 + recenter、confirm_move guardrail、mock 离线测试
+  - 其中鼠标映射已修（2026-12-02）：绝对移动补 `MOUSEEVENTF_VIRTUALDESK`，否则归一化坐标只落在主屏；其余（每屏 DPI、region/窗口截图等）仍待做
 
 ## 当前进行中（2026-08-08）
 - plugin 已就绪：`~/.config/opencode/plugins/computer-use.ts`，等重启 opencode 生效

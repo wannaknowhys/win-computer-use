@@ -20,9 +20,26 @@ void input_set_dry(int dry) {
     g_dry = dry;
 }
 
+static INPUT g_last_mouse;
+static int g_have_last_mouse = 0;
+
 static UINT si(INPUT *in) {
-    if (g_dry) return 1;
+    if (g_dry) {
+        /* Test hook: remember the last mouse INPUT so selftest can assert
+           the flags without injecting real input. */
+        if (in->type == INPUT_MOUSE) {
+            g_last_mouse = *in;
+            g_have_last_mouse = 1;
+        }
+        return 1;
+    }
     return SendInput(1, in, sizeof(*in));
+}
+
+/* dwFlags of the last mouse INPUT seen in dry mode, 0 if none.
+   Selftest-only; production code never reads it. */
+unsigned long input_last_mouse_flags(void) {
+    return g_have_last_mouse ? (unsigned long)g_last_mouse.mi.dwFlags : 0;
 }
 
 int input_mode_set(const char *mode) {
@@ -43,6 +60,12 @@ static void send_mouse_move(int flags, int dx, int dy) {
     in.type = INPUT_MOUSE;
     in.mi.dwFlags = (DWORD)flags | MOUSEEVENTF_MOVE;
     if (flags & MOUSEEVENTF_ABSOLUTE) {
+        /* VIRTUALDESK is required: without it the 0..65535 range maps
+           onto the PRIMARY monitor only (MSDN, MOUSEINPUT), so a
+           virtual-desktop coordinate on a second monitor lands on the
+           primary instead. The normalization below already uses the
+           virtual screen; this flag makes Windows honor it. */
+        in.mi.dwFlags |= MOUSEEVENTF_VIRTUALDESK;
         long vw = GetSystemMetrics(SM_CXVIRTUALSCREEN);
         long vh = GetSystemMetrics(SM_CYVIRTUALSCREEN);
         long vx = GetSystemMetrics(SM_XVIRTUALSCREEN);

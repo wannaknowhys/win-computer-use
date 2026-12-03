@@ -2,6 +2,7 @@
 #define CU_INPUT_H
 
 void input_set_dry(int dry);           /* 1 = validate only, never inject */
+unsigned long input_last_mouse_flags(void); /* dwFlags of last dry-mode mouse INPUT, 0 if none (selftest) */
 int input_mode_set(const char *mode);  /* "absolute" | "relative" */
 int input_mode_is_relative(void);
 int input_move_absolute(int x, int y);

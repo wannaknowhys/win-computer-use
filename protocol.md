@@ -68,4 +68,5 @@
 ## 坐标系统
 - 全链路 DPI 感知：`SetProcessDPIAware()` 后，截图 BitBlt 与 `GetCursorPos` 均为物理像素，1:1
 - 绝对模式坐标 = 虚拟桌面坐标（多屏可负）
+- 绝对移动的 SendInput 必须带 `MOUSEEVENTF_VIRTUALDESK`：否则 0..65535 只映射到主屏，副屏坐标会落在主屏上（见 input.c `send_mouse_move`）
 - 相对模式增量不做坐标换算，原样透传 SendInput `MOUSEEVENTF_MOVE`
