@@ -157,20 +157,26 @@ export async function locateElement({
   if (!target) throw new Error("locate: target required");
 
   const screen = await captureRegion(null);
+  // capture(scope:"screen") 返回的是虚拟屏: x/y 为虚拟原点(副屏在主屏左/上方时为负),
+  // width/height 为虚拟屏尺寸。所有 clamp 必须用虚拟屏边界, 不能用 [0, winW]/[0, winH]。
+  const vx = screen.x ?? 0;
+  const vy = screen.y ?? 0;
   const winW = screen.width;
   const winH = screen.height;
+  const maxX = vx + winW;
+  const maxY = vy + winH;
 
   // 状态 = center (cx, cy) + region 尺寸 (rw, rh)。
   // 只维护 center + width/height, 不维护框架左上角。
   // 初始状态 = 全屏 (用户: 初始一定是全屏)
   let rw = winW
   let rh = winH
-  let cx = winW / 2
-  let cy = winH / 2
+  let cx = vx + winW / 2
+  let cy = vy + winH / 2
   if (region) {
     // region 参数只用于初始化 center; 尺寸仍从全屏起步
-    cx = clamp(region.x + region.w / 2, 0, winW)
-    cy = clamp(region.y + region.h / 2, 0, winH)
+    cx = clamp(region.x + region.w / 2, vx, maxX)
+    cy = clamp(region.y + region.h / 2, vy, maxY)
   }
 
   const user = buildLocatePrompt(target);
@@ -183,10 +189,10 @@ export async function locateElement({
   const clampRectToScreen = (x, y, w, h) => {
     let x2 = x + w
     let y2 = y + h
-    if (x < 0) x = 0
-    if (y < 0) y = 0
-    if (x2 > winW) x2 = winW
-    if (y2 > winH) y2 = winH
+    if (x < vx) x = vx
+    if (y < vy) y = vy
+    if (x2 > maxX) x2 = maxX
+    if (y2 > maxY) y2 = maxY
     return { x: Math.round(x), y: Math.round(y), w: Math.round(x2 - x), h: Math.round(y2 - y) }
   }
 
@@ -224,8 +230,8 @@ export async function locateElement({
     const { px, py, zoom } = ans;
 
     // 目标绝对坐标 = 框左上角 + 相对位置 —— 这是新的 center
-    cx = clamp(rect.x + px * rect.w, 0, winW)
-    cy = clamp(rect.y + py * rect.h, 0, winH)
+    cx = clamp(rect.x + px * rect.w, vx, maxX)
+    cy = clamp(rect.y + py * rect.h, vy, maxY)
     out.x = cx;
     out.y = cy;
     out.region = rect;
