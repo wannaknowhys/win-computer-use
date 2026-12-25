@@ -59,9 +59,15 @@ int main(void) {
     check("capture-screen",
           "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"capture\",\"params\":{\"scope\":\"screen\"}}",
           "\"ok\":true");
-    check("capture-region-ok",
+    check("capture-region-png",
           "{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"capture\",\"params\":{\"scope\":\"region\",\"region\":{\"x\":0,\"y\":0,\"w\":64,\"h\":48}}}",
-          "\"width\":64");
+          "\"format\":\"png\",\"data\":\"iVBORw0KGgo");
+    check("capture-region-bgra",
+          "{\"jsonrpc\":\"2.0\",\"id\":91,\"method\":\"capture\",\"params\":{\"scope\":\"region\",\"format\":\"bgra\",\"region\":{\"x\":0,\"y\":0,\"w\":8,\"h\":8}}}",
+          "\"format\":\"bgra\"");
+    check("capture-bad-format",
+          "{\"jsonrpc\":\"2.0\",\"id\":92,\"method\":\"capture\",\"params\":{\"scope\":\"region\",\"format\":\"jpeg\",\"region\":{\"x\":0,\"y\":0,\"w\":8,\"h\":8}}}",
+          "\"ok\":false");
     check("capture-bad-region",
           "{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"capture\",\"params\":{\"scope\":\"region\",\"region\":{\"x\":0,\"y\":0,\"w\":0,\"h\":0}}}",
           "\"ok\":false");

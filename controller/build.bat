@@ -16,13 +16,18 @@ if not exist "%VCVARS%" (
 )
 call "%VCVARS%" >nul
 
-:cl
-cl /nologo /W3 /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
+:compile
+cl /nologo /W3 /O2 /MT /GL /Gy /Gw /DNDEBUG /Brepro /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
    /Fe:controller.exe json.c ops.c rpc.c capture.c input.c win.c main.c ^
-   /link /manifest:embed /manifestuac:"level='requireAdministrator' uiAccess='false'" ^
-   ws2_32.lib user32.lib gdi32.lib
-cl /nologo /W3 /O2 /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
+   /link /LTCG /OPT:REF /OPT:ICF /RELEASE /DEBUG:NONE /NOCOFFGRPINFO ^
+   /manifest:embed /manifestuac:"level='requireAdministrator' uiAccess='false'" ^
+   ws2_32.lib user32.lib gdi32.lib ole32.lib windowscodecs.lib
+if errorlevel 1 (popd & exit /b 1)
+cl /nologo /W3 /O2 /MT /GL /Gy /Gw /DNDEBUG /Brepro /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
    /Fe:selftest.exe json.c ops.c rpc.c capture.c input.c win.c selftest.c ^
-   ws2_32.lib user32.lib gdi32.lib
+   /link /LTCG /OPT:REF /OPT:ICF /RELEASE /DEBUG:NONE /NOCOFFGRPINFO ^
+   ws2_32.lib user32.lib gdi32.lib ole32.lib windowscodecs.lib
+if errorlevel 1 (popd & exit /b 1)
+del /q *.obj 2>nul
 popd
 endlocal

@@ -173,6 +173,15 @@ static int op_mouse_pos(const JsonValue *p, Jsb *out) {
 }
 
 static int op_capture(const JsonValue *p, Jsb *out) {
+    const char *req_fmt = json_as_str(json_get(p, "format"));
+    const char *out_fmt = (req_fmt && *req_fmt) ? req_fmt : "png";
+    int want_png = (strcmp(out_fmt, "png") == 0);
+    int want_bgra = (strcmp(out_fmt, "bgra") == 0);
+    if (!want_png && !want_bgra) {
+        result_fail_msg(out, "format must be 'png' or 'bgra'");
+        return 0;
+    }
+
     char err[256];
     Shot s;
     if (shot_take(p, &s, err, sizeof(err)) != 0) {
@@ -180,13 +189,26 @@ static int op_capture(const JsonValue *p, Jsb *out) {
         return 0;
     }
 
-    size_t b64len = ((s.size + 2) / 3) * 4;
+    unsigned char *png = NULL;
+    const unsigned char *payload = s.bgra;
+    size_t payload_len = s.size;
+    if (want_png) {
+        if (shot_encode_png(&s, &png, &payload_len, err, sizeof(err)) != 0) {
+            shot_free(&s);
+            result_fail_msg(out, err);
+            return 0;
+        }
+        payload = png;
+    }
+
+    size_t b64len = ((payload_len + 2) / 3) * 4;
     char *buf = (char *)malloc(b64len + 1);
     if (!buf) {
+        if (png) free(png);
         shot_free(&s);
         return -1;
     }
-    b64_encode(s.bgra, s.size, buf);
+    b64_encode(payload, payload_len, buf);
     buf[b64len] = 0;
 
     jsb_obj_open(out);
@@ -206,13 +228,14 @@ static int op_capture(const JsonValue *p, Jsb *out) {
     jsb_int(out, s.h);
     jsb_char(out, ',');
     jsb_kv_start(out, "format");
-    jsb_str(out, "bgra");
+    jsb_str(out, out_fmt);
     jsb_char(out, ',');
     jsb_kv_start(out, "data");
     jsb_str(out, buf);
     jsb_obj_close(out);
 
     free(buf);
+    if (png) free(png);
     shot_free(&s);
     return 0;
 }

@@ -1,6 +1,9 @@
 #include "cu.h"
 
+#define COBJMACROS
 #include <windows.h>
+#include <objbase.h>
+#include <wincodec.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -140,4 +143,172 @@ size_t b64_encode(const unsigned char *in, size_t n, char *out) {
         out[o++] = i + 2 < n ? tbl[b2 & 63] : '=';
     }
     return o;
+}
+
+int shot_encode_png(const Shot *s, unsigned char **out_png, size_t *out_len,
+                    char *errbuf, size_t errsz) {
+    *out_png = NULL;
+    *out_len = 0;
+
+    if (!s || !s->bgra || s->w <= 0 || s->h <= 0) {
+        snprintf(errbuf, errsz, "invalid shot buffer for PNG encoding");
+        return -1;
+    }
+
+    size_t pixel_count = (size_t)s->w * (size_t)s->h;
+    if (s->size < pixel_count * 4) {
+        snprintf(errbuf, errsz, "shot buffer truncated for PNG encoding");
+        return -1;
+    }
+
+    /* Pack 32-bit GDI BGRX pixels into opaque 24-bit BGR so WIC emits an
+       opaque 24-bit PNG without alpha artifacts and with smaller payload size. */
+    size_t stride = (size_t)s->w * 3;
+    size_t bgr_size = stride * (size_t)s->h;
+    if (stride > 0xFFFFFFFFu || bgr_size > 0xFFFFFFFFu) {
+        snprintf(errbuf, errsz, "image dimensions exceed WIC stride limits");
+        return -1;
+    }
+
+    unsigned char *bgr = (unsigned char *)malloc(bgr_size);
+    if (!bgr) {
+        snprintf(errbuf, errsz, "out of memory allocating BGR buffer");
+        return -1;
+    }
+    const unsigned char *src = s->bgra;
+    unsigned char *dst = bgr;
+    for (size_t i = 0; i < pixel_count; i++) {
+        dst[0] = src[0];
+        dst[1] = src[1];
+        dst[2] = src[2];
+        src += 4;
+        dst += 3;
+    }
+
+    int rc = -1;
+    int com_init = 0;
+    IWICImagingFactory *factory = NULL;
+    IStream *stream = NULL;
+    IWICBitmapEncoder *encoder = NULL;
+    IWICBitmapFrameEncode *frame = NULL;
+    HGLOBAL hmem = NULL;
+
+    HRESULT hr = CoInitializeEx(NULL, COINIT_MULTITHREADED);
+    if (hr == S_OK || hr == S_FALSE) {
+        com_init = 1;
+    } else if (hr != RPC_E_CHANGED_MODE) {
+        snprintf(errbuf, errsz, "CoInitializeEx failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                          &IID_IWICImagingFactory, (void **)&factory);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC factory creation failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = CreateStreamOnHGlobal(NULL, TRUE, &stream);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "CreateStreamOnHGlobal failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = IWICImagingFactory_CreateEncoder(factory, &GUID_ContainerFormatPng, NULL, &encoder);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC PNG encoder creation failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = IWICBitmapEncoder_Initialize(encoder, stream, WICBitmapEncoderNoCache);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC encoder initialize failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = IWICBitmapEncoder_CreateNewFrame(encoder, &frame, NULL);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC CreateNewFrame failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = IWICBitmapFrameEncode_Initialize(frame, NULL);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC frame initialize failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = IWICBitmapFrameEncode_SetSize(frame, (UINT)s->w, (UINT)s->h);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC SetSize failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    WICPixelFormatGUID fmt = GUID_WICPixelFormat24bppBGR;
+    hr = IWICBitmapFrameEncode_SetPixelFormat(frame, &fmt);
+    if (FAILED(hr) || !IsEqualGUID(&fmt, &GUID_WICPixelFormat24bppBGR)) {
+        snprintf(errbuf, errsz, "WIC rejected 24bppBGR format (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = IWICBitmapFrameEncode_WritePixels(frame, (UINT)s->h, (UINT)stride, (UINT)bgr_size, bgr);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC WritePixels failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = IWICBitmapFrameEncode_Commit(frame);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC frame commit failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = IWICBitmapEncoder_Commit(encoder);
+    if (FAILED(hr)) {
+        snprintf(errbuf, errsz, "WIC encoder commit failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    STATSTG stat;
+    memset(&stat, 0, sizeof(stat));
+    hr = IStream_Stat(stream, &stat, STATFLAG_NONAME);
+    if (FAILED(hr) || stat.cbSize.QuadPart == 0) {
+        snprintf(errbuf, errsz, "WIC stream stat failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    hr = GetHGlobalFromStream(stream, &hmem);
+    if (FAILED(hr) || !hmem) {
+        snprintf(errbuf, errsz, "GetHGlobalFromStream failed (0x%08lx)", (unsigned long)hr);
+        goto cleanup;
+    }
+
+    size_t png_len = (size_t)stat.cbSize.QuadPart;
+    void *locked = GlobalLock(hmem);
+    if (!locked) {
+        snprintf(errbuf, errsz, "GlobalLock failed on PNG stream");
+        goto cleanup;
+    }
+
+    unsigned char *png_copy = (unsigned char *)malloc(png_len);
+    if (!png_copy) {
+        GlobalUnlock(hmem);
+        snprintf(errbuf, errsz, "out of memory copying PNG buffer");
+        goto cleanup;
+    }
+    memcpy(png_copy, locked, png_len);
+    GlobalUnlock(hmem);
+
+    *out_png = png_copy;
+    *out_len = png_len;
+    rc = 0;
+
+cleanup:
+    if (frame) IWICBitmapFrameEncode_Release(frame);
+    if (encoder) IWICBitmapEncoder_Release(encoder);
+    if (stream) IStream_Release(stream);
+    if (factory) IWICImagingFactory_Release(factory);
+    if (com_init) CoUninitialize();
+    free(bgr);
+    return rc;
 }
