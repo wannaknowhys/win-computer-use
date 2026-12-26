@@ -17,16 +17,18 @@ if not exist "%VCVARS%" (
 call "%VCVARS%" >nul
 
 :compile
-cl /nologo /W3 /O2 /MT /GL /Gy /Gw /DNDEBUG /Brepro /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
-   /Fe:controller.exe json.c ops.c rpc.c capture.c input.c win.c main.c ^
-   /link /LTCG /OPT:REF /OPT:ICF /RELEASE /DEBUG:NONE /NOCOFFGRPINFO ^
-   /manifest:embed /manifestuac:"level='requireAdministrator' uiAccess='false'" ^
-   ws2_32.lib user32.lib gdi32.lib ole32.lib windowscodecs.lib
+cl /nologo /W3 /O2 /MT /GL /Gy /Gw /DNDEBUG /Brepro /std:c++17 /EHsc /D_CRT_SECURE_NO_WARNINGS /c uia.cpp
 if errorlevel 1 (popd & exit /b 1)
 cl /nologo /W3 /O2 /MT /GL /Gy /Gw /DNDEBUG /Brepro /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
-   /Fe:selftest.exe json.c ops.c rpc.c capture.c input.c win.c selftest.c ^
+   /Fe:controller.exe json.c ops.c rpc.c capture.c input.c win.c main.c uia.obj ^
    /link /LTCG /OPT:REF /OPT:ICF /RELEASE /DEBUG:NONE /NOCOFFGRPINFO ^
-   ws2_32.lib user32.lib gdi32.lib ole32.lib windowscodecs.lib
+   /manifest:embed /manifestuac:"level='requireAdministrator' uiAccess='false'" ^
+   ws2_32.lib user32.lib gdi32.lib ole32.lib oleaut32.lib advapi32.lib windowscodecs.lib UIAutomationCore.lib
+if errorlevel 1 (popd & exit /b 1)
+cl /nologo /W3 /O2 /MT /GL /Gy /Gw /DNDEBUG /Brepro /std:c17 /D_CRT_SECURE_NO_WARNINGS ^
+   /Fe:selftest.exe json.c ops.c rpc.c capture.c input.c win.c selftest.c uia.obj ^
+   /link /LTCG /OPT:REF /OPT:ICF /RELEASE /DEBUG:NONE /NOCOFFGRPINFO ^
+   ws2_32.lib user32.lib gdi32.lib ole32.lib oleaut32.lib advapi32.lib windowscodecs.lib UIAutomationCore.lib
 if errorlevel 1 (popd & exit /b 1)
 del /q *.obj 2>nul
 popd

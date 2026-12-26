@@ -1,5 +1,6 @@
 #include "rpc.h"
 #include "ops.h"
+#include "uia.h"
 
 #include <string.h>
 
@@ -72,6 +73,10 @@ int rpc_handle_frame(const char *buf, size_t len, Jsb *out) {
         rpc_respond_error(out, idv, -32600, "invalid request");
         json_free(j);
         return 0;
+    }
+    if (strncmp(mname, "uia-", 4) == 0) {
+        json_free(j);
+        return uia_handle_frame(buf, len, out);
     }
     const JsonValue *params = json_get(j, "params");
     const OpEntry *op = op_find(mname);

@@ -4,6 +4,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef struct JsonValue JsonValue;
 
 typedef struct {
@@ -57,5 +61,9 @@ void jsb_str(Jsb *sb, const char *s);
 void jsb_str_n(Jsb *sb, const char *s, size_t n);
 void jsb_int(Jsb *sb, long long v);
 void jsb_double(Jsb *sb, double v);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif
